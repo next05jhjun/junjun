@@ -182,6 +182,10 @@ if (/ Line\//.test(navigator.userAgent) && !/openExternalBrowser=1/.test(locatio
   body.record-only .money, body.record-only nav button[data-tab="total"] { display: none !important; }
   .sync-warn { margin: 8px 12px 0; padding: 8px 10px; border-radius: 8px; background: #fff4d6; color: #5a4300; font-size: 13px; }
   #cloudIn.listerr details.start { display: none; }
+  .isearch { margin-top: 10px; padding-top: 8px; border-top: 1px dashed var(--line); }
+  .isearch input { margin-top: 4px; }
+  #oFindList button { text-align: left; }
+  #oFindList small { color: var(--muted); margin-left: 4px; }
   .line-btn { background: #06c755 !important; color: #fff !important; border-color: #06c755 !important; font-weight: bold; }
   .low-bar { position: fixed; top: 8px; left: 12px; right: 12px; max-width: 520px; margin: 0 auto; z-index: 50; padding: 10px 12px; border-radius: 10px; background: #ffe9e9; color: #7a1d1d; font-size: 14px; box-shadow: 0 6px 24px rgba(0,0,0,.25); }
   .low-bar .btns { margin-top: 6px; }
@@ -196,7 +200,7 @@ if (/ Line\//.test(navigator.userAgent) && !/openExternalBrowser=1/.test(locatio
 </head>
 <body>
 <header>
-  <h1>ツミケシ <small style="font-size:12px;font-weight:normal;color:var(--muted)">版 5.2</small><span class="salon-chip" id="salonChip" role="button" tabindex="0" aria-label="お店を切り替える" style="display:none"></span><a class="help" href="guide.html">？使い方</a></h1>
+  <h1>ツミケシ <small style="font-size:12px;font-weight:normal;color:var(--muted)">版 5.3</small><span class="salon-chip" id="salonChip" role="button" tabindex="0" aria-label="お店を切り替える" style="display:none"></span><a class="help" href="guide.html">？使い方</a></h1>
   <nav>
     <button data-tab="count" class="active">数える</button>
     <button data-tab="recv">入庫</button>
@@ -318,6 +322,11 @@ if (/ Line\//.test(navigator.userAgent) && !/openExternalBrowser=1/.test(locatio
         <input id="oQty" class="narrow" type="number" value="1" aria-label="数量">
       </div>
       <button id="oAddBtn" class="btn primary full" style="margin-top:8px">追加（Enterでも可）</button>
+      <div class="isearch">
+        <label for="oFind"><b>🔍 品名で探して追加</b>　<span class="muted" style="font-size:13px">バーコードを読む前に渡してしまったときに</span></label>
+        <input id="oFind" type="search" placeholder="例：プレトワ 6-02、オキシ" autocomplete="off">
+        <div id="oFindList" class="sup-chips"></div>
+      </div>
       <div class="nobar" data-nobar="out"></div>
       <div class="table-wrap" style="margin-top:8px"><table id="oTable"></table></div>
       <div id="oDiscBox" class="disc-box" style="display:none">
@@ -2247,6 +2256,29 @@ if (/ Line\//.test(navigator.userAgent) && !/openExternalBrowser=1/.test(locatio
     toast(old ? '出庫を直しました' : o.type === 'sale' ? `販売を記録しました（${yen(outAmount(o))}＋税）` : '材料の使用を記録しました');
     const crossed = lowItems().filter(t => !lowBefore.has(t.code)); // この出庫で発注点を切った商品
     if (crossed.length) showLowBar(crossed);
+  });
+
+  // ========== 出庫：品名で探して追加 ==========
+  // ひらがな／カタカナ・全角／半角・大文字／小文字の違いを気にせず探す
+  const fold = (t) => String(t || '').normalize('NFKC').toLowerCase().replace(/[\u3041-\u3096]/g, c => String.fromCharCode(c.charCodeAt(0) + 0x60)).replace(/[\s・ー\-_]/g, '');
+  function findItems(q) {
+    const words = String(q).normalize('NFKC').trim().split(/\s+/).map(fold).filter(Boolean); if (!words.length) return [];
+    return buildTotal().filter(t => !(state.master[t.code] || {}).off && !t.name.startsWith('（'))
+      .filter(t => { const h = fold(t.name + ' ' + t.code + ' ' + (t.cat || '') + ' ' + supOfItem(t.code)); return words.every(w => h.includes(w)); })
+      .sort((a, b) => stockNow(b) - stockNow(a) || a.name.localeCompare(b.name, 'ja', { numeric: true })).slice(0, 15);
+  }
+  function renderFind() {
+    const q = $('oFind').value, list = findItems(q);
+    $('oFindList').innerHTML = !q.trim() ? '' : list.length
+      ? list.map(t => `<button type="button" data-ofind="${esc(t.code)}">${catTag(t.code)}${esc(t.name)}<small>残り ${stockNow(t)}</small></button>`).join('')
+      : '<p class="muted" style="margin:4px 0">見つかりませんでした。言葉を短くしてみてください。</p>';
+  }
+  $('oFind').addEventListener('input', renderFind);
+  $('oFindList').addEventListener('click', e => {
+    const b = e.target.closest('[data-ofind]'); if (!b) return;
+    addOut(b.dataset.ofind, $('oQty').value);
+    toast(`追加しました：${nameOf(b.dataset.ofind)}`);
+    $('oFind').value = ''; renderFind();
   });
 
   // ========== 発注のお知らせ（LINEで送る） ==========
