@@ -186,6 +186,10 @@ if (/ Line\//.test(navigator.userAgent) && !/openExternalBrowser=1/.test(locatio
   .isearch input { margin-top: 4px; }
   #oFindList button { text-align: left; }
   #oFindList small { color: var(--muted); margin-left: 4px; }
+  .hist-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+  .hist-head h2 { margin: 0; }
+  .hist-sort { width: auto; padding: 6px 8px; font-size: 14px; }
+  .hist-day { margin: 10px 0 2px; font-size: 13px; font-weight: bold; color: var(--muted); border-bottom: 1px solid var(--line); }
   .line-btn { background: #06c755 !important; color: #fff !important; border-color: #06c755 !important; font-weight: bold; }
   .low-bar { position: fixed; top: 8px; left: 12px; right: 12px; max-width: 520px; margin: 0 auto; z-index: 50; padding: 10px 12px; border-radius: 10px; background: #ffe9e9; color: #7a1d1d; font-size: 14px; box-shadow: 0 6px 24px rgba(0,0,0,.25); }
   .low-bar .btns { margin-top: 6px; }
@@ -200,7 +204,7 @@ if (/ Line\//.test(navigator.userAgent) && !/openExternalBrowser=1/.test(locatio
 </head>
 <body>
 <header>
-  <h1>ツミケシ <small style="font-size:12px;font-weight:normal;color:var(--muted)">版 5.3</small><span class="salon-chip" id="salonChip" role="button" tabindex="0" aria-label="お店を切り替える" style="display:none"></span><a class="help" href="guide.html">？使い方</a></h1>
+  <h1>ツミケシ <small style="font-size:12px;font-weight:normal;color:var(--muted)">版 5.4</small><span class="salon-chip" id="salonChip" role="button" tabindex="0" aria-label="お店を切り替える" style="display:none"></span><a class="help" href="guide.html">？使い方</a></h1>
   <nav>
     <button data-tab="count" class="active">数える</button>
     <button data-tab="recv">入庫</button>
@@ -291,7 +295,7 @@ if (/ Line\//.test(navigator.userAgent) && !/openExternalBrowser=1/.test(locatio
       <div id="billing"></div>
     </div>
     <div class="card">
-      <h2>これまでの入庫</h2>
+      <div class="hist-head"><h2>これまでの入庫</h2><select class="hist-sort" data-histsort="recv" aria-label="並べ方"><option value="date-desc">日付の新しい順</option><option value="date-asc">日付の古い順</option><option value="created">記録した順（新しい順）</option></select></div>
       <div id="rHistory"></div>
       <div class="btns"><button id="rExport" class="btn">入庫一覧を書き出す（CSV）</button></div>
     </div>
@@ -343,7 +347,7 @@ if (/ Line\//.test(navigator.userAgent) && !/openExternalBrowser=1/.test(locatio
       </div>
     </div>
     <div class="card">
-      <h2>これまでの出庫</h2>
+      <div class="hist-head"><h2>これまでの出庫</h2><select class="hist-sort" data-histsort="out" aria-label="並べ方"><option value="date-desc">日付の新しい順</option><option value="date-asc">日付の古い順</option><option value="created">記録した順（新しい順）</option></select></div>
       <div id="oHistory"></div>
     </div>
   </section>
@@ -1887,11 +1891,28 @@ if (/ Line\//.test(navigator.userAgent) && !/openExternalBrowser=1/.test(locatio
     toast(`${old ? '直しました' : '保存しました'}（${r.lines.length} 品目${canMoney() ? ' ' + yen(slipAmount(r)) : ''}）`);
   });
 
+  // ---------- これまでの入庫・出庫の並べ方（日付の新しい順がふつう。選んだ並べ方は覚える） ----------
+  const histMode = (k) => (state.histSort || {})[k] || 'date-desc';
+  function sortHist(arr, k) {
+    const m = histMode(k), c = (a, b) => (b.created || 0) - (a.created || 0);
+    return arr.slice().sort(m === 'created' ? c : m === 'date-asc' ? (a, b) => String(a.date).localeCompare(String(b.date)) || -c(a, b) : (a, b) => String(b.date).localeCompare(String(a.date)) || c(a, b));
+  }
+  // 日付で並べたときは、日付の変わり目に見出しを入れる
+  const WD = '日月火水木金土';
+  const dayHead = (list, i, k) => histMode(k) === 'created' || (i && list[i - 1].date === list[i].date) ? '' : `<div class="hist-day">${esc(md(list[i].date))}（${WD[new Date(list[i].date + 'T00:00').getDay()] || ''}）</div>`;
+  document.addEventListener('change', e => {
+    const k = e.target.dataset && e.target.dataset.histsort; if (k === undefined) return;
+    state.histSort = Object.assign({}, state.histSort, { [k]: e.target.value }); save();
+    if (k === 'recv') renderRecvHistory(); else renderOutHistory();
+  });
+  const syncSortSel = () => document.querySelectorAll('[data-histsort]').forEach(s => { s.value = histMode(s.dataset.histsort); });
+
   function renderRecvHistory() {
-    const list = state.receipts.slice().sort((a, b) => (b.created || 0) - (a.created || 0)).slice(0, 50);
+    syncSortSel();
+    const list = sortHist(state.receipts, 'recv').slice(0, 50);
     if (!list.length) { $('rHistory').innerHTML = '<p class="muted">まだありません。</p>'; return; }
     const lc = lastClose();
-    $('rHistory').innerHTML = list.map(r => `
+    $('rHistory').innerHTML = list.map((r, i) => dayHead(list, i, 'recv') + `
       <details class="rename" data-rid="${esc(r.id)}"><summary>${esc(md(r.date))}　${r.supplier ? esc(r.supplier) : '<span class="warn-line">（仕入先なし）</span>'}　${r.lines.length}品目${canMoney() ? '　' + yen(slipAmount(r)) : ''}${lc && r.created <= lc.at ? '　<span class="muted">確定済み</span>' : ''}</summary>
         <div class="table-wrap"><table>${r.lines.map(l => `<tr><td>${esc(nameOf(l.code))}</td><td class="num">${l.qty}</td>${canMoney() ? `<td class="num">${l.price === '' ? '-' : yen(l.price)}</td><td class="num">${yen(lineAmount(l))}</td>` : ''}</tr>`).join('')}</table></div>
         ${r.slip ? `<p class="muted">伝票番号：${esc(r.slip)}</p>` : ''}
@@ -2320,10 +2341,11 @@ if (/ Line\//.test(navigator.userAgent) && !/openExternalBrowser=1/.test(locatio
     state.oDraft = { date: today(), type: state.oDraft.type, customer: '', lines: [] }; save(); renderOut();
   });
   function renderOutHistory() {
-    const list = state.outs.slice().reverse().slice(0, 50);
+    const list = sortHist(state.outs, 'out').slice(0, 50);
     if (!list.length) { $('oHistory').innerHTML = '<p class="muted">まだありません。</p>'; return; }
     const lc = lastClose();
-    $('oHistory').innerHTML = list.map(o => `
+    syncSortSel();
+    $('oHistory').innerHTML = list.map((o, i) => dayHead(list, i, 'out') + `
       <details class="rename"><summary>${esc(md(o.date))}　${o.type === 'sale' ? '🛍 販売' : '✂️ 材料'}　${o.customer ? esc(o.customer) + '　' : ''}${o.lines.length}品目${o.type === 'sale' ? '　' + yen(outAmount(o)) + (o.disc ? `（${o.disc > 0 ? '値引き' : '調整'} ${yen(Math.abs(o.disc))}）` : '') : ''}${lc && o.created <= lc.at ? '　<span class="muted">確定済み</span>' : ''}</summary>
         <div class="table-wrap"><table>${o.lines.map(l => `<tr><td>${esc(nameOf(l.code))}</td><td class="num">${l.qty}</td>${o.type === 'sale' ? `<td class="num">${l.sell === '' ? '-' : yen(l.sell)}</td>` : ''}</tr>`).join('')}</table></div>
         ${canEditRecv(o) ? `<div class="btns"><button class="btn" data-ocedit="${esc(o.id)}">✏️ 直す</button><button class="btn danger" data-ocdel="${esc(o.id)}">この出庫を削除</button></div>`
