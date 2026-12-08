@@ -184,8 +184,8 @@ if (/ Line\//.test(navigator.userAgent) && !/openExternalBrowser=1/.test(locatio
   #cloudIn.listerr details.start { display: none; }
   .isearch { margin-top: 10px; padding-top: 8px; border-top: 1px dashed var(--line); }
   .isearch input { margin-top: 4px; }
-  #oFindList button { text-align: left; }
-  #oFindList small { color: var(--muted); margin-left: 4px; }
+  .find-list button { text-align: left; }
+  .find-list small { color: var(--muted); margin-left: 4px; }
   .hist-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
   .hist-head h2 { margin: 0; }
   .hist-sort { width: auto; padding: 6px 8px; font-size: 14px; }
@@ -205,7 +205,7 @@ if (/ Line\//.test(navigator.userAgent) && !/openExternalBrowser=1/.test(locatio
 </head>
 <body>
 <header>
-  <h1>ツミケシ <small style="font-size:12px;font-weight:normal;color:var(--muted)">版 5.6</small><span class="salon-chip" id="salonChip" role="button" tabindex="0" aria-label="お店を切り替える" style="display:none"></span><a class="help" href="guide.html">？使い方</a></h1>
+  <h1>ツミケシ <small style="font-size:12px;font-weight:normal;color:var(--muted)">版 5.7</small><span class="salon-chip" id="salonChip" role="button" tabindex="0" aria-label="お店を切り替える" style="display:none"></span><a class="help" href="guide.html">？使い方</a></h1>
   <nav>
     <button data-tab="count" class="active">数える</button>
     <button data-tab="recv">入庫</button>
@@ -280,6 +280,11 @@ if (/ Line\//.test(navigator.userAgent) && !/openExternalBrowser=1/.test(locatio
         <input id="rQty" class="narrow" type="number" value="1" aria-label="数量">
       </div>
       <button id="rAddBtn" class="btn primary full" style="margin-top:8px">追加（Enterでも可）</button>
+      <div class="isearch">
+        <label for="rFind"><b>🔍 品名で探して追加</b>　<span class="muted" style="font-size:13px">バーコードが読めないときに</span></label>
+        <input id="rFind" type="search" placeholder="例：プレトワ 6-02、オキシ" autocomplete="off">
+        <div id="rFindList" class="sup-chips find-list"></div>
+      </div>
       <div class="nobar" data-nobar="recv"></div>
       <p class="muted">単価は一度入れると覚えます。次からは自動で入ります。</p>
       <div class="table-wrap"><table id="rTable"></table></div>
@@ -330,7 +335,7 @@ if (/ Line\//.test(navigator.userAgent) && !/openExternalBrowser=1/.test(locatio
       <div class="isearch">
         <label for="oFind"><b>🔍 品名で探して追加</b>　<span class="muted" style="font-size:13px">バーコードを読む前に渡してしまったときに</span></label>
         <input id="oFind" type="search" placeholder="例：プレトワ 6-02、オキシ" autocomplete="off">
-        <div id="oFindList" class="sup-chips"></div>
+        <div id="oFindList" class="sup-chips find-list"></div>
       </div>
       <div class="nobar" data-nobar="out"></div>
       <div class="table-wrap" style="margin-top:8px"><table id="oTable"></table></div>
@@ -2313,19 +2318,23 @@ if (/ Line\//.test(navigator.userAgent) && !/openExternalBrowser=1/.test(locatio
       .filter(t => { const h = fold(t.name + ' ' + t.code + ' ' + (t.cat || '') + ' ' + supOfItem(t.code)); return words.every(w => h.includes(w)); })
       .sort((a, b) => stockNow(b) - stockNow(a) || a.name.localeCompare(b.name, 'ja', { numeric: true })).slice(0, 15);
   }
-  function renderFind() {
-    const q = $('oFind').value, list = findItems(q);
-    $('oFindList').innerHTML = !q.trim() ? '' : list.length
-      ? list.map(t => `<button type="button" data-ofind="${esc(t.code)}">${catTag(t.code)}${esc(t.name)}<small>残り ${stockNow(t)}</small></button>`).join('')
-      : '<p class="muted" style="margin:4px 0">見つかりませんでした。言葉を短くしてみてください。</p>';
+  // 出庫・入庫の「品名で探して追加」（inp：検索欄、box：結果、add：押したときに足す）
+  function setupFind(inp, box, add) {
+    const show = () => {
+      const q = $(inp).value, list = findItems(q);
+      $(box).innerHTML = !q.trim() ? '' : list.length
+        ? list.map(t => `<button type="button" data-find="${esc(t.code)}">${catTag(t.code)}${esc(t.name)}<small>残り ${stockNow(t)}</small></button>`).join('')
+        : '<p class="muted" style="margin:4px 0">見つかりませんでした。言葉を短くしてみてください。</p>';
+    };
+    $(inp).addEventListener('input', show);
+    $(box).addEventListener('click', e => {
+      const b = e.target.closest('[data-find]'); if (!b) return;
+      add(b.dataset.find); toast(`追加しました：${nameOf(b.dataset.find)}`);
+      $(inp).value = ''; show();
+    });
   }
-  $('oFind').addEventListener('input', renderFind);
-  $('oFindList').addEventListener('click', e => {
-    const b = e.target.closest('[data-ofind]'); if (!b) return;
-    addOut(b.dataset.ofind, $('oQty').value);
-    toast(`追加しました：${nameOf(b.dataset.ofind)}`);
-    $('oFind').value = ''; renderFind();
-  });
+  setupFind('oFind', 'oFindList', code => addOut(code, $('oQty').value));
+  setupFind('rFind', 'rFindList', code => addRecv(code, $('rQty').value));
 
   // ========== 発注のお知らせ（LINEで送る） ==========
   // 今の残り：数えていない商品は帳簿の数。数えた商品は、数えたあとの入庫を足し、出庫を引く
