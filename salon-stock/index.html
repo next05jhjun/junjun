@@ -188,6 +188,10 @@ if (/ Line\//.test(navigator.userAgent) && !/openExternalBrowser=1/.test(locatio
   .find-list small { color: var(--muted); margin-left: 4px; }
   .hist-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
   .hist-head h2 { margin: 0; }
+  .subtabs { display: flex; gap: 6px; flex-wrap: wrap; margin: 4px 0 10px; }
+  .subtabs button { padding: 8px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--card, var(--bg)); color: var(--text); font-size: 14px; }
+  .subtabs button.on { background: var(--accent); color: var(--accent-text); border-color: var(--accent); font-weight: bold; }
+  .sub-hide { display: none !important; }
   .hist-past { margin: 14px 0 4px; font-size: 13px; color: var(--muted); }
   details.month-group { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; margin-top: 6px; }
   details.month-group > summary { cursor: pointer; font-size: 15px; }
@@ -209,7 +213,7 @@ if (/ Line\//.test(navigator.userAgent) && !/openExternalBrowser=1/.test(locatio
 </head>
 <body>
 <header>
-  <h1>ツミケシ <small style="font-size:12px;font-weight:normal;color:var(--muted)">版 5.8</small><span class="salon-chip" id="salonChip" role="button" tabindex="0" aria-label="お店を切り替える" style="display:none"></span><a class="help" href="guide.html">？使い方</a></h1>
+  <h1>ツミケシ <small style="font-size:12px;font-weight:normal;color:var(--muted)">版 5.9</small><span class="salon-chip" id="salonChip" role="button" tabindex="0" aria-label="お店を切り替える" style="display:none"></span><a class="help" href="guide.html">？使い方</a></h1>
   <nav>
     <button data-tab="count" class="active">数える</button>
     <button data-tab="recv">入庫</button>
@@ -364,7 +368,11 @@ if (/ Line\//.test(navigator.userAgent) && !/openExternalBrowser=1/.test(locatio
 
   <!-- ② 一覧 -->
   <section id="tab-list">
-    <div class="card">
+    <div class="subtabs" data-subtabs="list">
+      <button type="button" data-sub="count">🔢 数えた結果</button>
+      <button type="button" data-sub="price" class="money">🏷 商品と単価</button>
+    </div>
+    <div class="card" data-subof="list:count">
       <h2>数えた結果</h2>
       <p class="muted" id="listInfo"></p>
       <select id="listCat" aria-label="種類で絞り込む" style="margin-bottom:8px"></select>
@@ -375,8 +383,8 @@ if (/ Line\//.test(navigator.userAgent) && !/openExternalBrowser=1/.test(locatio
       </div>
       <p class="muted">複数人で数えたときは、各自がCSVを書き出して、集計する人に送ってください。</p>
     </div>
-    <div class="card money" id="priceCard">
-      <h2>仕入単価をまとめて入れる</h2>
+    <div class="card money" id="priceCard" data-subof="list:price">
+      <h2>商品と単価（仕入単価をまとめて入れる）</h2>
       <p class="muted">納品書や請求書を見ながら、1個あたりの仕入単価（税抜）を入れてください。入れたらすぐ保存されます。在庫金額・材料費・原価率の計算に使います。店販品は販売単価も入れられます。</p>
       <p id="priceInfo" style="font-weight:bold;margin:6px 0"></p>
       <div id="nameFind"></div>
@@ -407,7 +415,14 @@ if (/ Line\//.test(navigator.userAgent) && !/openExternalBrowser=1/.test(locatio
 
   <!-- ③ 集計 -->
   <section id="tab-total">
-    <div class="card">
+    <div class="subtabs" data-subtabs="total">
+      <button type="button" data-sub="period">📅 今期・確定</button>
+      <button type="button" data-sub="month" class="money">📈 月ごと</button>
+      <button type="button" data-sub="order">🛒 発注</button>
+      <button type="button" data-sub="stock">📦 在庫の表</button>
+      <button type="button" data-sub="export">📤 書き出し</button>
+    </div>
+    <div class="card" data-subof="total:period">
       <h2>今期の材料費</h2>
       <p class="muted" id="periodInfo"></p>
       <div class="summary" id="costSummary"></div>
@@ -418,12 +433,12 @@ if (/ Line\//.test(navigator.userAgent) && !/openExternalBrowser=1/.test(locatio
       <div class="btns"><button id="closeBtn" class="btn primary">棚卸を確定して次の期間へ</button></div>
       <p class="muted">確定すると、今回数えた数が次の期間の「前回の在庫」になり、数えた結果は空になります。未カウントの商品は0個として確定されます。</p>
     </div>
-    <div class="card money">
+    <div class="card money" data-subof="total:month">
       <h2>月ごとの材料費</h2>
       <p class="muted">出庫で「材料の使用」を記録すると、その日の月にすぐ入ります（今月の分も途中経過がわかります）。棚卸を確定すると、記録していない使用（棚卸の差）が確定した日の月に入ります。<b>月末に棚卸を確定すると、月ごとの数字が正確になります。</b></p>
       <div id="monthly"></div>
     </div>
-    <div class="card">
+    <div class="card" data-subof="total:export">
       <h2>Excel・PDFに書き出す・共有する</h2>
       <p class="muted">「仕入・出庫管理」「在庫管理」「月ごとの材料費」のシートが入ったExcelファイルを作ります。今期（前回の確定から今日まで）の入庫・材料使用・店販の出庫と、仕入先ごとの在庫、月ごとの材料費・原価率（最大24か月）が入ります。</p>
       <div class="btns">
@@ -437,20 +452,20 @@ if (/ Line\//.test(navigator.userAgent) && !/openExternalBrowser=1/.test(locatio
       </div>
       <p class="muted" id="xlsxInfo"></p>
     </div>
-    <div class="card">
+    <div class="card" data-subof="total:order">
       <h2>発注の目安</h2>
-      <p class="muted">「一覧」で発注点（これ以下になったら頼む数）を入れた商品のうち、残りが発注点以下のものです。</p>
+      <p class="muted">「一覧」の「商品と単価」で発注点（これ以下になったら頼む数）を入れた商品のうち、残りが発注点以下のものです。</p>
       <div id="orderList"></div>
       <div class="btns" id="orderBtns" style="display:none">
         <button class="btn line-btn" data-lineorder>LINEで送る</button>
         <button class="btn" data-copyorder>文をコピー</button>
       </div>
     </div>
-    <div class="card">
+    <div class="card" data-subof="total:period">
       <h2>これまでの材料費</h2>
       <div id="closeHist"></div>
     </div>
-    <div class="card">
+    <div class="card" data-subof="total:stock">
       <h2>商品ごとの在庫と使った量</h2>
       <label>他の人の棚卸CSV（複数選べます）</label>
       <input type="file" id="mergeFiles" accept=".csv,text/csv" multiple>
@@ -2026,7 +2041,7 @@ if (/ Line\//.test(navigator.userAgent) && !/openExternalBrowser=1/.test(locatio
         <td class="num minus">${stockNow(t)}</td><td class="num"><input class="qty-input" style="width:56px" type="number" inputmode="numeric" min="0" value="${t.min}" data-ordmin="${esc(t.code)}" aria-label="発注点"><br><button class="btn edit-btn" data-ordno="${esc(t.code)}" style="margin-top:4px">頼まない</button></td>
         <td><a class="muted" href="${affLink('https://search.rakuten.co.jp/search/mall/' + encodeURIComponent(t.name.startsWith('（') ? t.code : t.name) + '/')}" target="_blank" rel="noopener sponsored">楽天（PR）</a></td></tr>`).join('') + '</table></div>'
       : '<p class="muted">今のところ、発注が必要な商品はありません。</p>';
-    $('orderList').insertAdjacentHTML('beforeend', need.length ? '<p class="muted" style="margin:6px 0 0">発注点の数字を直すと、すぐ保存されます。もう頼まない商品は「頼まない」を押してください。ほかの商品の発注点は「一覧」で直せます。</p>' : '');
+    $('orderList').insertAdjacentHTML('beforeend', need.length ? '<p class="muted" style="margin:6px 0 0">発注点の数字を直すと、すぐ保存されます。もう頼まない商品は「頼まない」を押してください。ほかの商品の発注点は「一覧」の「商品と単価」で直せます。</p>' : '');
     // これまでの材料費
     $('closeHist').innerHTML = state.closes.length
       ? '<div class="table-wrap"><table><tr><th>確定日</th><th class="num">材料費</th><th class="num">店販</th><th class="num">仕入額</th><th class="num">原価率</th></tr>' +
@@ -2129,7 +2144,7 @@ if (/ Line\//.test(navigator.userAgent) && !/openExternalBrowser=1/.test(locatio
   });
   $('orderList').addEventListener('click', e => {
     const code = e.target.dataset && e.target.dataset.ordno; if (code === undefined) return;
-    if (!confirm(`「${nameOf(code)}」を「頼まない」にしますか？（発注の目安に出なくなります。「一覧」で戻せます）`)) return;
+    if (!confirm(`「${nameOf(code)}」を「頼まない」にしますか？（発注の目安に出なくなります。「一覧」の「商品と単価」で戻せます）`)) return;
     setMin(code, -1); toast('頼まないにしました');
     setTimeout(() => { const y = window.scrollY; renderTotal(); window.scrollTo(0, y); }, 0);
   });
@@ -3464,7 +3479,25 @@ if (/ Line\//.test(navigator.userAgent) && !/openExternalBrowser=1/.test(locatio
     noBarAdd(mode, code); toast(`「${name}」を登録しました`);
   });
 
-  function render() { adoptCachedNames(); renderList(); renderPrices(); renderTotal(); renderMasterInfo(); renderRecv(); renderOut(); renderNoBar(); }
+  // ---------- 一覧・集計の中のページ分け（上のボタンで切り替え。選んだページは覚える） ----------
+  const SUB_DEFAULT = { total: 'period', list: 'count' };
+  function applySub(tab) {
+    let cur = (state.subTab || {})[tab] || SUB_DEFAULT[tab];
+    const btn = document.querySelector(`[data-subtabs="${tab}"] [data-sub="${cur}"]`);
+    if (!btn || getComputedStyle(btn).display === 'none') cur = SUB_DEFAULT[tab]; // 見られないページ（記録だけの人の「商品と単価」など）は最初のページに
+    document.querySelectorAll(`[data-subtabs="${tab}"] [data-sub]`).forEach(b => b.classList.toggle('on', b.dataset.sub === cur));
+    document.querySelectorAll(`[data-subof^="${tab}:"]`).forEach(c => c.classList.toggle('sub-hide', c.dataset.subof !== tab + ':' + cur));
+  }
+  document.addEventListener('click', e => {
+    const b = e.target.closest && e.target.closest('[data-subtabs] [data-sub]'); if (!b) return;
+    const tab = b.parentElement.dataset.subtabs;
+    state.subTab = Object.assign({}, state.subTab, { [tab]: b.dataset.sub }); save(); applySub(tab);
+    window.scrollTo({ top: 0 });
+  });
+  // ほかの画面から、そのページを開く（例：発注の目安へ）
+  function openSub(tab, sub) { state.subTab = Object.assign({}, state.subTab, { [tab]: sub }); save(); document.querySelector(`nav button[data-tab="${tab}"]`).click(); }
+
+  function render() { applySub('total'); applySub('list'); adoptCachedNames(); renderList(); renderPrices(); renderTotal(); renderMasterInfo(); renderRecv(); renderOut(); renderNoBar(); }
   load();
   showDraftPhoto();
   setTimeout(() => Cloud.init(), 0);
