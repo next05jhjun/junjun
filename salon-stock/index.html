@@ -192,6 +192,10 @@ if (/ Line\//.test(navigator.userAgent) && !/openExternalBrowser=1/.test(locatio
   .subtabs button { padding: 8px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--card, var(--bg)); color: var(--text); font-size: 14px; }
   .subtabs button.on { background: var(--accent); color: var(--accent-text); border-color: var(--accent); font-weight: bold; }
   .sub-hide { display: none !important; }
+  .ai-box { margin-top: 8px; padding: 10px; border-radius: 10px; background: var(--hl); }
+  .ai-box .ai-line { padding: 6px 0; border-top: 1px dashed var(--line); }
+  .ai-box .ai-line:first-of-type { border-top: 0; }
+  .ai-box .btns { margin-top: 4px; }
   .hist-past { margin: 14px 0 4px; font-size: 13px; color: var(--muted); }
   details.month-group { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; margin-top: 6px; }
   details.month-group > summary { cursor: pointer; font-size: 15px; }
@@ -213,7 +217,7 @@ if (/ Line\//.test(navigator.userAgent) && !/openExternalBrowser=1/.test(locatio
 </head>
 <body>
 <header>
-  <h1>ツミケシ <small style="font-size:12px;font-weight:normal;color:var(--muted)">版 6.0</small><span class="salon-chip" id="salonChip" role="button" tabindex="0" aria-label="お店を切り替える" style="display:none"></span><a class="help" href="guide.html">？使い方</a></h1>
+  <h1>ツミケシ <small style="font-size:12px;font-weight:normal;color:var(--muted)">版 6.1</small><span class="salon-chip" id="salonChip" role="button" tabindex="0" aria-label="お店を切り替える" style="display:none"></span><a class="help" href="guide.html">？使い方</a></h1>
   <nav>
     <button data-tab="count" class="active">棚卸</button>
     <button data-tab="recv">入庫</button>
@@ -274,8 +278,11 @@ if (/ Line\//.test(navigator.userAgent) && !/openExternalBrowser=1/.test(locatio
         <div><label for="rDate">納品日</label><input id="rDate" type="date"></div>
         <div><label for="rSlip">伝票番号（任意）</label><input id="rSlip" autocomplete="off"></div>
       </div>
-      <div class="btns"><button id="rPhotoBtn" class="btn">📷 納品書を撮影（確認用・任意）</button></div>
+      <div class="btns"><button id="rAiBtn" class="btn primary">🤖 納品書を撮ってAIで読み取る</button><button id="rPhotoBtn" class="btn">📷 写真だけ残す（確認用）</button></div>
+      <input type="file" id="rAiFile" accept="image/*" multiple hidden>
       <input type="file" id="rPhotoFile" accept="image/*" capture="environment" hidden>
+      <p class="muted" style="margin:4px 0 0">AIで読み取ると、仕入先・納品日・伝票番号・商品・数・単価が下に入ります。2枚にわたる納品書は、写真を2枚まとめて選んでください。<b>読み取ったあと、納品書と見比べてから保存してください。</b></p>
+      <div id="rAiBox"></div>
       <div id="rPhotoPrev"></div>
     </div>
     <div class="card">
@@ -488,6 +495,13 @@ if (/ Line\//.test(navigator.userAgent) && !/openExternalBrowser=1/.test(locatio
 
   <!-- 設定 -->
   <section id="tab-setting">
+    <div class="card money">
+      <h2>🤖 納品書の読み取り（AI）</h2>
+      <p class="muted">納品書の写真をAIの中継所（Cloudflare）に送って読み取ります。写真はどこにも保存されません。中継所の作り方は <code>salon-stock/中継所の作り方.md</code> を見てください。</p>
+      <label for="sAiUrl">AIの中継所のアドレス</label>
+      <input id="sAiUrl" type="url" placeholder="https://tsumikeshi.〜.workers.dev" autocomplete="off">
+      <p class="muted" id="sAiInfo"></p>
+    </div>
     <div class="card" id="cloudCard">
       <h2>☁️ お店のクラウド</h2>
       <div id="cloudOut">
@@ -1792,6 +1806,7 @@ if (/ Line\//.test(navigator.userAgent) && !/openExternalBrowser=1/.test(locatio
   function renderRecv() {
     const d = state.draft;
     if (!d.date) d.date = today();
+    renderAiBox();
     if ($('rDate').value !== d.date) $('rDate').value = d.date;
     if (document.activeElement !== $('rSupplier')) $('rSupplier').value = d.supplier || '';
     if (document.activeElement !== $('rSlip')) $('rSlip').value = d.slip || '';
@@ -1863,6 +1878,103 @@ if (/ Line\//.test(navigator.userAgent) && !/openExternalBrowser=1/.test(locatio
     if (state.draft.photo && state.draft.photo !== state.draft.origPhoto) idb.del(state.draft.photo).catch(() => {});
     state.draft = { date: today(), supplier: '', slip: '', lines: [], photo: '' }; save();
     $('rPhotoPrev').innerHTML = ''; renderRecv();
+  });
+
+
+  // ========== 納品書をAIで読み取る ==========
+  const AI_URL_DEFAULT = 'https://tsumikeshi.next05-j-h.workers.dev';
+  const aiUrl = () => ((state.opt && state.opt.aiUrl) || AI_URL_DEFAULT).replace(/\/+$/, '');
+  $('sAiUrl').value = (state.opt && state.opt.aiUrl) || '';
+  $('sAiUrl').placeholder = AI_URL_DEFAULT;
+  $('sAiUrl').addEventListener('change', e => { state.opt.aiUrl = e.target.value.trim(); save(); $('sAiInfo').textContent = '保存しました（空にすると、ふつうのアドレスを使います）'; });
+  async function photoForAi(file) { // 読み取り用：大きめ・きれいめ
+    const img = await createImageBitmap(file, { imageOrientation: 'from-image' });
+    const k = Math.min(1, 2000 / Math.max(img.width, img.height));
+    const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    return c.toDataURL('image/jpeg', 0.85);
+  }
+  $('rAiBtn').addEventListener('click', () => {
+    if (!Cloud.on) { toast('AIの読み取りは、ログインしてお店を選ぶと使えます'); return; }
+    $('rAiFile').click();
+  });
+  $('rAiFile').addEventListener('change', async e => {
+    const files = [...e.target.files].slice(0, 3); e.target.value = ''; if (!files.length) return;
+    const btn = $('rAiBtn'); btn.disabled = true; const label = btn.textContent;
+    $('rAiBox').innerHTML = '<div class="ai-box">🤖 AIが納品書を読んでいます…（20〜40秒ほど）</div>';
+    try {
+      btn.textContent = '🤖 読み取り中…';
+      const urls = await Promise.all(files.map(photoForAi));
+      // 確認用の写真としても残す（1枚目）
+      try { const key = 'slip-' + Date.now(); await idb.put(key, await shrinkPhoto(files[0])); if (state.draft.photo && state.draft.photo !== state.draft.origPhoto) idb.del(state.draft.photo).catch(() => {}); state.draft.photo = key; save(); showDraftPhoto(); } catch (err) {}
+      const items = Object.entries(state.master).filter(([, m]) => m.name && !m.off).slice(0, 1500).map(([id, m]) => ({ id, name: m.name, sup: m.sup || '' }));
+      const r = await fetch(aiUrl(), { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + await Cloud.token() },
+        body: JSON.stringify({ salon: Cloud.salon(), today: today(), suppliers: allSups().slice(0, 100), items,
+          images: urls.map(u => ({ media_type: 'image/jpeg', data: u.split(',')[1] })) }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || !j.slip) throw new Error(j.error || ('中継所につながりませんでした（' + r.status + '）'));
+      applySlip(j.slip);
+    } catch (err) {
+      console.error(err);
+      $('rAiBox').innerHTML = `<div class="ai-box">⚠️ 読み取れませんでした：${esc(/Failed to fetch|NetworkError|Load failed/i.test(err.message) ? '中継所につながりませんでした。「設定」の「AIの中継所のアドレス」を確かめてください' : err.message)}</div>`;
+    } finally { btn.disabled = false; btn.textContent = label; }
+  });
+  // 読み取った内容を、入庫の入力欄に入れる
+  function applySlip(sl) {
+    const d = state.draft, toNet = (v) => sl.taxIncluded ? Math.round(v / (1 + TAX)) : Math.round(v);
+    if (!d.supplier && sl.supplier) d.supplier = sl.supplier.trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(sl.date || '')) d.date = sl.date;
+    if (!d.slip && sl.slip) d.slip = sl.slip.trim();
+    let added = 0; const rest = [];
+    for (const l of sl.lines || []) {
+      const qty = Number(l.qty) > 0 ? Number(l.qty) : 1;
+      const unit = Number(l.unitPrice) > 0 ? Number(l.unitPrice) : (Number(l.amount) > 0 ? Number(l.amount) / qty : 0);
+      const price = unit ? toNet(unit) : '';
+      const code = [l.matchId, l.jan].find(c => c && state.master[c] && state.master[c].name);
+      if (code) { addAiLine(code, qty, price); added++; }
+      else rest.push({ name: String(l.name || '').trim(), qty, price, jan: isJan(String(l.jan || '')) ? String(l.jan) : '', note: l.unitNote || '' });
+    }
+    d.ai = { rest, note: sl.note || '', confidence: sl.confidence || '', added, total: (sl.lines || []).length };
+    save(); renderRecv();
+    toast(`読み取りました：${added}品目を追加${rest.length ? `・${rest.length}品目は確認してください` : ''}`);
+  }
+  function addAiLine(code, qty, price) {
+    revive(code);
+    let line = state.draft.lines.find(l => l.code === code);
+    if (!line) { const m = state.master[code]; line = { code, qty: 0, price: m && m.price ? m.price : '' }; state.draft.lines.unshift(line); }
+    line.qty += qty;
+    if (price !== '' && price > 0) line.price = price; // 納品書の単価を優先
+  }
+  function renderAiBox() {
+    const a = state.draft.ai;
+    if (!a) { if (!$('rAiBox').textContent.includes('読んでいます')) $('rAiBox').innerHTML = ''; return; }
+    const warn = a.confidence === 'low' ? '<p style="color:var(--bad);margin:4px 0">⚠️ 写真が読みにくかったようです。数と単価をよく見比べてください。</p>' : '';
+    $('rAiBox').innerHTML = `<div class="ai-box"><b>🤖 読み取り結果</b>：${a.total}品目のうち ${a.added}品目を下の表に入れました。${warn}
+      ${a.note ? `<p class="muted" style="margin:4px 0">メモ：${esc(a.note)}</p>` : ''}
+      ${a.rest.length ? `<p style="margin:6px 0 2px"><b>お店の商品と結び付けられなかった品目（${a.rest.length}）</b></p>` + a.rest.map((x, i) => `<div class="ai-line">${esc(x.name || '（名前が読めませんでした）')}　<b>${x.qty}</b>個${x.price ? '　' + yen(x.price) : ''}${x.note ? `<br><span class="muted">${esc(x.note)}</span>` : ''}
+        <div class="btns"><button class="btn" data-ainew="${i}">＋ 新しい商品として追加</button><button class="btn" data-aifind="${i}">🔍 お店の商品から探す</button><button class="btn" data-aiskip="${i}">使わない</button></div></div>`).join('') : ''}
+      <div class="btns"><button class="btn" data-aiclose>この結果を閉じる</button></div></div>`;
+  }
+  $('rAiBox').addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    const a = state.draft.ai; if (!a) return;
+    if (b.dataset.aiclose !== undefined) { delete state.draft.ai; save(); renderRecv(); return; }
+    const i = Number(b.dataset.ainew ?? b.dataset.aifind ?? b.dataset.aiskip), x = a.rest[i]; if (!x) return;
+    if (b.dataset.ainew !== undefined) {
+      const name = (prompt('商品名（直してから登録できます）', tidyName(x.name)) || '').trim(); if (!name) return;
+      const code = x.jan && !(state.master[x.jan] && state.master[x.jan].name) ? x.jan : 'NB' + Date.now().toString(36).toUpperCase();
+      state.master[code] = Object.assign({ price: 0, book: null }, state.master[code], { name, off: undefined });
+      delete state.master[code].off;
+      if (state.draft.supplier && !state.master[code].sup) state.master[code].sup = state.draft.supplier;
+      save(); cloudHook('item', code); shareName(code);
+      addAiLine(code, x.qty, x.price);
+      a.rest.splice(i, 1); a.added++; toast(`「${name}」を登録して追加しました`);
+    } else if (b.dataset.aifind !== undefined) {
+      $('rFind').value = x.name.split(/\s+/).slice(0, 2).join(' '); $('rFind').dispatchEvent(new Event('input'));
+      $('rQty').value = x.qty; $('rFind').scrollIntoView({ behavior: 'smooth', block: 'center' });
+      a.rest.splice(i, 1); toast('当てはまる商品を押すと、数量の欄の数で追加されます。単価は下の表で直してください');
+    } else { a.rest.splice(i, 1); }
+    save(); renderRecv();
   });
 
   // 納品書の写真
@@ -3434,7 +3546,7 @@ if (/ Line\//.test(navigator.userAgent) && !/openExternalBrowser=1/.test(locatio
     }
 
     return {
-      on: false, money, derive, pull, uid: () => user && user.uid,
+      on: false, money, derive, pull, uid: () => user && user.uid, token: () => token(), salon: () => salon,
       hook(kind, ...a) { hooks[kind](...a); },
       async init() {
         try { user = JSON.parse(localStorage.getItem(USER_KEY)); } catch (e) { user = null; }
