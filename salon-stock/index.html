@@ -213,9 +213,9 @@ if (/ Line\//.test(navigator.userAgent) && !/openExternalBrowser=1/.test(locatio
 </head>
 <body>
 <header>
-  <h1>ツミケシ <small style="font-size:12px;font-weight:normal;color:var(--muted)">版 5.9</small><span class="salon-chip" id="salonChip" role="button" tabindex="0" aria-label="お店を切り替える" style="display:none"></span><a class="help" href="guide.html">？使い方</a></h1>
+  <h1>ツミケシ <small style="font-size:12px;font-weight:normal;color:var(--muted)">版 6.0</small><span class="salon-chip" id="salonChip" role="button" tabindex="0" aria-label="お店を切り替える" style="display:none"></span><a class="help" href="guide.html">？使い方</a></h1>
   <nav>
-    <button data-tab="count" class="active">数える</button>
+    <button data-tab="count" class="active">棚卸</button>
     <button data-tab="recv">入庫</button>
     <button data-tab="out">出庫</button>
     <button data-tab="list">一覧</button>
@@ -227,7 +227,7 @@ if (/ Line\//.test(navigator.userAgent) && !/openExternalBrowser=1/.test(locatio
 <div id="lowBar" class="low-bar" style="display:none"></div>
 
 <main>
-  <!-- ① 数える -->
+  <!-- ① 棚卸（数える） -->
   <section id="tab-count" class="active">
     <div class="card">
       <div class="row">
@@ -540,7 +540,7 @@ if (/ Line\//.test(navigator.userAgent) && !/openExternalBrowser=1/.test(locatio
         <div id="cOwner" style="display:none">
           <details class="rename"><summary>スタッフを招待する</summary>
             <label for="cInvRole">権限</label>
-            <select id="cInvRole"><option value="record">記録だけ（数える・入庫・出庫。お金は見えない）</option><option value="full">全部（オーナーと同じ。メンバー管理以外）</option></select>
+            <select id="cInvRole"><option value="record">記録だけ（棚卸・入庫・出庫。お金は見えない）</option><option value="full">全部（オーナーと同じ。メンバー管理以外）</option></select>
             <div class="btns"><button id="cInvite" class="btn primary">招待コードを作る</button></div>
             <div id="cInvOut"></div>
           </details>
@@ -1414,7 +1414,7 @@ if (/ Line\//.test(navigator.userAgent) && !/openExternalBrowser=1/.test(locatio
     const noSup = codes.filter(c => !supOfItem(c)).length;
     $('listInfo').textContent = `${codes.length} 品目 / 合計 ${total} 個` + (noSup ? `（仕入先なし ${noSup} 品目）` : '');
     $('supList2').innerHTML = allSups().map(x => `<option value="${esc(x)}">`).join('');
-    if (!codes.length) { $('countTable').innerHTML = '<tr><td class="muted">まだ数えていません。「数える」から始めてください。</td></tr>'; return; }
+    if (!codes.length) { $('countTable').innerHTML = '<tr><td class="muted">まだ数えていません。「棚卸」から始めてください。</td></tr>'; return; }
     $('countTable').innerHTML = '<tr><th>商品</th><th>場所</th><th class="num">数量</th><th class="num">発注点</th><th></th></tr>' + codes.map(code => {
       const c = state.counts[code];
       const places = Object.entries(c.places).map(([p, q]) => `${esc(p)}:${q}`).join(' / ');
@@ -1471,7 +1471,7 @@ if (/ Line\//.test(navigator.userAgent) && !/openExternalBrowser=1/.test(locatio
     const rows = items.filter(t => (f === 'all' || !t.price || keepPrice.has(t.code)) && (!cf || (cf === '-' ? !t.cat : t.cat === cf))
       && (!sf || (sup[t.code] || '仕入先なし') === sf) && (!q || t.name.includes(q) || t.code.includes(q)))
       .sort((a, b) => (a.cat || '').localeCompare(b.cat || '', 'ja') || a.name.localeCompare(b.name, 'ja'));
-    $('priceTable').innerHTML = !items.length ? '<tr><td class="muted">まだ商品がありません。「数える」か「入庫」で商品を読むと、ここに並びます。</td></tr>'
+    $('priceTable').innerHTML = !items.length ? '<tr><td class="muted">まだ商品がありません。「棚卸」か「入庫」で商品を読むと、ここに並びます。</td></tr>'
       : !rows.length ? `<tr><td class="muted">${f === 'none' && !noPrice ? '単価がまだの商品はありません 🎉' : '当てはまる商品がありません。'}</td></tr>`
       : '<tr><th></th><th>商品</th><th class="num">仕入単価</th><th class="num">販売単価</th></tr>' + rows.map(t => `<tr>
         <td><input type="checkbox" class="pchk" data-psel="${esc(t.code)}" ${selPrice.has(t.code) ? 'checked' : ''} aria-label="選ぶ"></td>
