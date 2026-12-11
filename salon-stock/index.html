@@ -192,6 +192,22 @@ if (/ Line\//.test(navigator.userAgent) && !/openExternalBrowser=1/.test(locatio
   .subtabs button { padding: 8px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--card, var(--bg)); color: var(--text); font-size: 14px; }
   .subtabs button.on { background: var(--accent); color: var(--accent-text); border-color: var(--accent); font-weight: bold; }
   .sub-hide { display: none !important; }
+  .guide { border: 2px solid var(--accent); }
+  .guide h2 { margin-bottom: 4px; }
+  .guide .gbar { height: 8px; border-radius: 999px; background: var(--line); overflow: hidden; margin: 6px 0 10px; }
+  .guide .gbar span { display: block; height: 100%; background: var(--accent); }
+  .guide ol { list-style: none; padding: 0; margin: 0; }
+  .guide li { display: flex; gap: 10px; align-items: flex-start; padding: 6px 0; border-top: 1px solid var(--line); }
+  .guide li:not(.next) .gt { font-size: 14px; }
+  .guide li:not(.next) .gno { flex-basis: 24px; height: 24px; font-size: 13px; }
+  .guide li:not(.next) > div { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .guide li:not(.next) .btn { margin-top: 0; }
+  .guide li .gno { flex: 0 0 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-weight: bold; background: var(--bg); border: 1px solid var(--line); }
+  .guide li.done .gno { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+  .guide li.done .gt { color: var(--muted); text-decoration: line-through; }
+  .guide li.next { background: var(--hl); border-radius: 8px; padding: 8px 6px; }
+  .guide li .gd { font-size: 13px; color: var(--muted); margin-top: 2px; }
+  .guide li .btn { margin-top: 6px; padding: 6px 12px; min-height: 0; }
   .ai-box { margin-top: 8px; padding: 10px; border-radius: 10px; background: var(--hl); }
   .ai-box .ai-line { padding: 6px 0; border-top: 1px dashed var(--line); }
   .ai-box .ai-line:first-of-type { border-top: 0; }
@@ -217,7 +233,7 @@ if (/ Line\//.test(navigator.userAgent) && !/openExternalBrowser=1/.test(locatio
 </head>
 <body>
 <header>
-  <h1>ツミケシ <small style="font-size:12px;font-weight:normal;color:var(--muted)">版 6.1</small><span class="salon-chip" id="salonChip" role="button" tabindex="0" aria-label="お店を切り替える" style="display:none"></span><a class="help" href="guide.html">？使い方</a></h1>
+  <h1>ツミケシ <small style="font-size:12px;font-weight:normal;color:var(--muted)">版 6.2</small><span class="salon-chip" id="salonChip" role="button" tabindex="0" aria-label="お店を切り替える" style="display:none"></span><a class="help" href="guide.html">？使い方</a></h1>
   <nav>
     <button data-tab="count" class="active">棚卸</button>
     <button data-tab="recv">入庫</button>
@@ -233,6 +249,7 @@ if (/ Line\//.test(navigator.userAgent) && !/openExternalBrowser=1/.test(locatio
 <main>
   <!-- ① 棚卸（数える） -->
   <section id="tab-count" class="active">
+    <div id="guideCard"></div>
     <div class="card">
       <div class="row">
         <div><label for="staff">担当者</label><input id="staff" placeholder="例：山田"></div>
@@ -495,6 +512,11 @@ if (/ Line\//.test(navigator.userAgent) && !/openExternalBrowser=1/.test(locatio
 
   <!-- 設定 -->
   <section id="tab-setting">
+    <div class="card">
+      <h2>🔰 はじめてガイド</h2>
+      <p class="muted">「棚卸」のいちばん上に、使い始めの順番を出します。</p>
+      <div class="btns"><button id="guideShow" class="btn">はじめてガイドを表示する</button></div>
+    </div>
     <div class="card money">
       <h2>🤖 納品書の読み取り（AI）</h2>
       <p class="muted">納品書の写真をAIの中継所（Cloudflare）に送って読み取ります。写真はどこにも保存されません。中継所の作り方は <code>salon-stock/中継所の作り方.md</code> を見てください。</p>
@@ -788,6 +810,7 @@ if (/ Line\//.test(navigator.userAgent) && !/openExternalBrowser=1/.test(locatio
     beep();
     flash();
     showLast(code, qty);
+    renderGuide();
     return c.qty;
   }
 
@@ -3591,6 +3614,46 @@ if (/ Line\//.test(navigator.userAgent) && !/openExternalBrowser=1/.test(locatio
     noBarAdd(mode, code); toast(`「${name}」を登録しました`);
   });
 
+
+  // ========== はじめてガイド（使い始めの順番。やったことは自動で✓が付く） ==========
+  function guideSteps() {
+    const ms = Object.values(state.master), money = canMoney();
+    return [
+      { t: '棚卸で、今ある商品を数える', d: 'カメラでバーコードを読むと1つずつ数えます。バーコードの無い商品は「＋ 登録する」から。全部でなくても、まずは1つ読んでみましょう。',
+        done: Object.keys(state.counts).length > 0 || state.closes.length > 0, go: () => { document.querySelector('nav button[data-tab="count"]').click(); setTimeout(() => $('camBtn').scrollIntoView({ behavior: 'smooth', block: 'center' }), 50); }, btn: 'カメラで読む' },
+      money && { t: '仕入単価を入れる', d: '「一覧」の「🏷 商品と単価」で、1個あたりの仕入値を入れます。在庫金額や材料費の計算に使います。同じ値段はまとめて入れられます。',
+        done: ms.some(m => m.price > 0), go: () => openSub('list', 'price'), btn: '商品と単価を開く' },
+      money && { t: '仕入先と発注点を入れる', d: '同じ画面で、商品ごとに仕入先と「発注点（これ以下になったら頼む数）」を入れます。発注点を切ると、LINEで知らせられます。',
+        done: ms.some(m => m.min != null && m.min >= 0), go: () => openSub('list', 'price'), btn: '商品と単価を開く' },
+      money && { t: '棚卸を確定する', d: '数え終わったら「集計」の「📅 今期・確定」で確定します。今回の数が、次の期間のスタートになります。',
+        done: state.closes.length > 0, go: () => openSub('total', 'period'), btn: '集計を開く' },
+      { t: '納品が来たら「入庫」に記録', d: '納品書を見ながら、届いた商品を読みます。「🤖 納品書を撮ってAIで読み取る」を使うと、まとめて入ります。',
+        done: state.receipts.length > 0, go: () => document.querySelector('nav button[data-tab="recv"]').click(), btn: '入庫を開く' },
+      { t: '売った・使ったら「出庫」に記録', d: '店販品を売ったら「🛍 店販」、材料として使ったら「✂️ 材料」。材料は毎回でなくても、棚卸の差から計算されます。',
+        done: state.outs.length > 0, go: () => document.querySelector('nav button[data-tab="out"]').click(), btn: '出庫を開く' },
+      money && { t: '月末にもう一度数えて確定', d: '月末ごとに数えて確定すると、「📈 月ごと」で毎月の材料費・原価率がくらべられます。',
+        done: state.closes.length >= 2, go: () => openSub('total', 'month'), btn: '月ごとを開く' },
+    ].filter(Boolean);
+  }
+  function renderGuide() {
+    const el = $('guideCard'); if (!el) return;
+    if (state.opt.guideHidden) { el.innerHTML = ''; return; }
+    const st = guideSteps(), n = st.filter(x => x.done).length, nextI = st.findIndex(x => !x.done);
+    el.innerHTML = `<div class="card guide"><h2>🔰 はじめてガイド　<span class="muted" style="font-size:14px;font-weight:normal">${n} / ${st.length} できました</span></h2>
+      <div class="gbar"><span style="width:${Math.round(n / st.length * 100)}%"></span></div>
+      ${nextI < 0 ? '<p>🎉 全部できました！ これで毎日の使い方はばっちりです。</p>' : '<p class="muted" style="margin:0 0 4px">上から順番にやってみましょう。やったことには自動で ✓ が付きます。</p>'}
+      <ol>${st.map((x, i) => `<li class="${x.done ? 'done' : i === nextI ? 'next' : ''}"><span class="gno">${x.done ? '✓' : i + 1}</span><div><div class="gt"><b>${esc(x.t)}</b></div>
+        ${i === nextI ? `<div class="gd">${esc(x.d)}</div><button class="btn primary" data-guidego="${i}">${esc(x.btn)} →</button>` : x.done ? '' : `<button class="btn" data-guidego="${i}" style="padding:2px 10px;font-size:13px">開く</button>`}</div></li>`).join('')}</ol>
+      <div class="btns"><button class="btn" data-guidehide>ガイドを閉じる</button><a class="btn" href="guide.html">くわしい使い方</a></div>
+      <p class="muted" style="margin:4px 0 0">閉じても「設定」からまた出せます。</p></div>`;
+  }
+  $('guideCard').addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.guidehide !== undefined) { state.opt.guideHidden = true; save(); renderGuide(); toast('ガイドを閉じました（「設定」からまた出せます）'); return; }
+    const st = guideSteps()[Number(b.dataset.guidego)]; if (st) st.go();
+  });
+  $('guideShow').addEventListener('click', () => { state.opt.guideHidden = false; save(); renderGuide(); document.querySelector('nav button[data-tab="count"]').click(); window.scrollTo({ top: 0 }); });
+
   // ---------- 一覧・集計の中のページ分け（上のボタンで切り替え。選んだページは覚える） ----------
   const SUB_DEFAULT = { total: 'period', list: 'count' };
   function applySub(tab) {
@@ -3609,7 +3672,7 @@ if (/ Line\//.test(navigator.userAgent) && !/openExternalBrowser=1/.test(locatio
   // ほかの画面から、そのページを開く（例：発注の目安へ）
   function openSub(tab, sub) { state.subTab = Object.assign({}, state.subTab, { [tab]: sub }); save(); document.querySelector(`nav button[data-tab="${tab}"]`).click(); }
 
-  function render() { applySub('total'); applySub('list'); adoptCachedNames(); renderList(); renderPrices(); renderTotal(); renderMasterInfo(); renderRecv(); renderOut(); renderNoBar(); }
+  function render() { applySub('total'); applySub('list'); renderGuide(); adoptCachedNames(); renderList(); renderPrices(); renderTotal(); renderMasterInfo(); renderRecv(); renderOut(); renderNoBar(); }
   load();
   showDraftPhoto();
   setTimeout(() => Cloud.init(), 0);
