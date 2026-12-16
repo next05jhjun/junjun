@@ -233,7 +233,7 @@ if (/ Line\//.test(navigator.userAgent) && !/openExternalBrowser=1/.test(locatio
 </head>
 <body>
 <header>
-  <h1>ツミケシ <small style="font-size:12px;font-weight:normal;color:var(--muted)">版 6.2</small><span class="salon-chip" id="salonChip" role="button" tabindex="0" aria-label="お店を切り替える" style="display:none"></span><a class="help" href="guide.html">？使い方</a></h1>
+  <h1>ツミケシ <small style="font-size:12px;font-weight:normal;color:var(--muted)">版 6.3</small><span class="salon-chip" id="salonChip" role="button" tabindex="0" aria-label="お店を切り替える" style="display:none"></span><a class="help" href="guide.html">？使い方</a></h1>
   <nav>
     <button data-tab="count" class="active">棚卸</button>
     <button data-tab="recv">入庫</button>
@@ -393,13 +393,17 @@ if (/ Line\//.test(navigator.userAgent) && !/openExternalBrowser=1/.test(locatio
   <!-- ② 一覧 -->
   <section id="tab-list">
     <div class="subtabs" data-subtabs="list">
-      <button type="button" data-sub="count">🔢 数えた結果</button>
+      <button type="button" data-sub="count">🔢 商品の一覧</button>
       <button type="button" data-sub="price" class="money">🏷 商品と単価</button>
     </div>
     <div class="card" data-subof="list:count">
-      <h2>数えた結果</h2>
+      <h2>商品の一覧</h2>
+      <div class="row" style="margin-bottom:8px">
+        <select id="listMode" aria-label="表示する商品"><option value="all">全部の商品</option><option value="counted">数えたものだけ</option></select>
+        <select id="listCat" aria-label="種類で絞り込む"></select>
+      </div>
+      <input id="listQ" type="search" placeholder="🔍 品名・バーコード・仕入先で探す" autocomplete="off" style="margin-bottom:8px">
       <p class="muted" id="listInfo"></p>
-      <select id="listCat" aria-label="種類で絞り込む" style="margin-bottom:8px"></select>
       <div class="table-wrap"><table id="countTable"></table></div><datalist id="supList2"></datalist>
       <div class="btns">
         <button id="exportBtn" class="btn primary">Excel用に書き出す（CSV）</button>
@@ -1445,25 +1449,42 @@ if (/ Line\//.test(navigator.userAgent) && !/openExternalBrowser=1/.test(locatio
   // ---------- 一覧 ----------
   function renderList() {
     fillCatSelect($('listCat'));
-    const f = $('listCat').value;
-    const codes = Object.keys(state.counts).filter(c => catMatch(c, f)).sort((a, b) => (state.counts[b].updated || 0) - (state.counts[a].updated || 0));
-    const total = codes.reduce((s, c) => s + state.counts[c].qty, 0);
+    const f = $('listCat').value, mode = $('listMode').value, q = $('listQ').value;
+    // 全部の商品：数えた商品＋入庫・出庫・登録した商品（出庫の「品名で探す」と同じ範囲）。数えたものだけ：今回数えた商品
+    const all = buildTotal(), byCode = Object.fromEntries(all.map(t => [t.code, t]));
+    const words = String(q).normalize('NFKC').trim().split(/\s+/).map(fold).filter(Boolean);
+    const hit = (code) => { if (!words.length) return true; const h = fold(nameOf(code) + ' ' + code + ' ' + (catOf(code) || '') + ' ' + supOfItem(code)); return words.every(w => h.includes(w)); };
+    const pool = mode === 'counted' ? Object.keys(state.counts)
+      : all.filter(t => t.code in state.counts || (!(state.master[t.code] || {}).off && !t.name.startsWith('（'))).map(t => t.code);
+    const upd = (c) => (state.counts[c] && state.counts[c].updated) || 0;
+    const codes = pool.filter(c => catMatch(c, f) && hit(c))
+      .sort(mode === 'counted' ? (a, b) => upd(b) - upd(a) : (a, b) => (b in state.counts) - (a in state.counts) || upd(b) - upd(a) || nameOf(a).localeCompare(nameOf(b), 'ja', { numeric: true }));
+    const counted = codes.filter(c => c in state.counts);
+    const total = counted.reduce((s, c) => s + state.counts[c].qty, 0);
     const noSup = codes.filter(c => !supOfItem(c)).length;
-    $('listInfo').textContent = `${codes.length} 品目 / 合計 ${total} 個` + (noSup ? `（仕入先なし ${noSup} 品目）` : '');
+    $('listInfo').textContent = (mode === 'counted' ? `${codes.length} 品目 / 合計 ${total} 個` : `${codes.length} 品目（数えた ${counted.length} 品目・合計 ${total} 個 / まだ数えていない ${codes.length - counted.length} 品目）`)
+      + (noSup ? `（仕入先なし ${noSup} 品目）` : '');
     $('supList2').innerHTML = allSups().map(x => `<option value="${esc(x)}">`).join('');
-    if (!codes.length) { $('countTable').innerHTML = '<tr><td class="muted">まだ数えていません。「棚卸」から始めてください。</td></tr>'; return; }
-    $('countTable').innerHTML = '<tr><th>商品</th><th>場所</th><th class="num">数量</th><th class="num">発注点</th><th></th></tr>' + codes.map(code => {
-      const c = state.counts[code];
-      const places = Object.entries(c.places).map(([p, q]) => `${esc(p)}:${q}`).join(' / ');
+    if (!codes.length) {
+      $('countTable').innerHTML = `<tr><td class="muted">${words.length ? '見つかりませんでした。言葉を短くしてみてください。' : mode === 'counted' ? 'まだ数えていません。「棚卸」から始めてください。上の「全部の商品」にすると、登録した商品が全部出ます。' : 'まだ商品がありません。「棚卸」か「入庫」から始めてください。'}</td></tr>`;
+      return;
+    }
+    $('countTable').innerHTML = '<tr><th>商品</th><th>場所</th><th class="num">数えた数</th><th class="num">今の残り</th><th class="num">発注点</th><th></th></tr>' + codes.map(code => {
+      const c = state.counts[code], t = byCode[code];
+      const places = c ? Object.entries(c.places).map(([p, q]) => `${esc(p)}:${q}`).join(' / ') : '';
+      const now = t ? stockNow(t) : (c ? c.qty : 0);
       return `<tr><td>${catTag(code)}${esc(nameOf(code))} <button class="btn edit-btn" data-editname="${esc(code)}" aria-label="名前を直す">✏️</button><br><span class="muted">${esc(code)}</span>
         <input class="sup-in" list="supList2" placeholder="仕入先" value="${esc(supOfItem(code))}" data-sup="${esc(code)}" aria-label="仕入先"></td>
-        <td class="muted">${places}</td>
-        <td class="num"><input class="qty-input" type="number" value="${c.qty}" data-code="${esc(code)}"></td>
+        <td class="muted">${c ? places : 'まだ数えていない'}</td>
+        <td class="num"><input class="qty-input" type="number" value="${c ? c.qty : ''}" placeholder="未" data-code="${esc(code)}" aria-label="数えた数"></td>
+        <td class="num">${now}</td>
         <td class="num"><input class="qty-input" type="number" min="0" placeholder="${(state.master[code] || {}).min === -1 ? '頼まない' : '-'}" value="${esc(state.master[code] && state.master[code].min != null && state.master[code].min >= 0 ? state.master[code].min : '')}" data-min="${esc(code)}" aria-label="発注点"></td>
-        <td><button class="btn danger" data-del="${esc(code)}" aria-label="削除">✕</button></td></tr>`;
+        <td>${c ? `<button class="btn danger" data-del="${esc(code)}" aria-label="数えた数を消す">✕</button>` : ''}</td></tr>`;
     }).join('');
   }
   $('listCat').addEventListener('change', renderList);
+  $('listMode').addEventListener('change', renderList);
+  $('listQ').addEventListener('input', renderList);
 
   // ---------- 仕入単価をまとめて入れる ----------
   const keepPrice = new Set(), selPrice = new Set();
@@ -1564,8 +1585,9 @@ if (/ Line\//.test(navigator.userAgent) && !/openExternalBrowser=1/.test(locatio
       save(); cloudHook('item', mc); toast(m.min === null ? '発注点を外しました' : `発注点を ${m.min} にしました`); return;
     }
     const code = e.target.dataset.code; if (code === undefined) return;
+    if (e.target.value === '') { if (state.counts[code]) e.target.value = state.counts[code].qty; return; } // 空にしても消さない（消すのは ✕）
     const v = Number(e.target.value);
-    if (!state.counts[code] || !Number.isFinite(v)) return;
+    if (!Number.isFinite(v)) return; // まだ数えていない商品は、ここで入れた数で数えたことにする
     setCountQty(code, v); setTimeout(renderList, 0);
   });
   // 数を直接直す（手で直した分は「手修正」として場所ごとの内訳を調整）。まだ数えていない商品は、この数で数えたことにする
